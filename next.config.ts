@@ -37,7 +37,8 @@ const nextConfig: NextConfig = {
       ]
     }];
   },
-  experimental: { serverActions: { bodySizeLimit: '20mb' } }
+  // agentUpgrade: Next.js tells coding agents about new security releases.
+  experimental: { serverActions: { bodySizeLimit: '20mb' }, agentUpgrade: 'security' }
 };
 
 export default nextConfig;
