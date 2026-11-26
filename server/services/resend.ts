@@ -38,3 +38,8 @@ export async function sendEmail(email: OutgoingEmail, idempotencyKey: string, fe
   if (response.status === 429) throw new EmailError('Limite de envios do Resend atingido. Tente novamente em instantes.', 429, 429);
   throw new EmailError(`Falha no serviço de e-mail: ${reason}`, 502, response.status);
 }
+
+const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+/** Plain text to simple HTML: paragraphs, line breaks and clickable links. */
+export const textToHtml = (text: string) => `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1f2933">${text.split(/\n{2,}/).map((p) =>
+  `<p style="margin:0 0 12px">${escapeHtml(p).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}">${u}</a>`).replace(/\n/g, '<br>')}</p>`).join('')}</div>`;

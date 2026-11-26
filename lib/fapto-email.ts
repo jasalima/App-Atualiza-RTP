@@ -3,7 +3,7 @@ import { sql } from './db';
 import { readPrivateObject } from './storage';
 import { fullTravelFill, signerCandidates, verifyLink } from './signatures';
 import { beneficiaryOf, travelFile, travelFileName, travelReportById } from './travel';
-import { emailConfig, EmailError, sendEmail, type EmailAttachment } from '../server/services/resend';
+import { emailConfig, EmailError, sendEmail, textToHtml, type EmailAttachment } from '../server/services/resend';
 
 // Signed Formulário 26 reports e-mailed to the FAPTO analyst through Resend, with a message
 // model per project. Replies go to whoever sent it.
@@ -40,10 +40,8 @@ export const sendInput = z.object({
 const fail = (message: string, status: number) => Object.assign(new Error(message), { status });
 const br = (d: string | null) => d ? d.slice(0, 10).split('-').reverse().join('/') : '';
 export const render = (template: string, vars: Record<string, string>) => template.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (all, k: string) => k in vars ? vars[k] : all);
-const escape = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 /** Plain text to simple HTML: paragraphs, line breaks and clickable links. */
-export const toHtml = (text: string) => `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1f2933">${text.split(/\n{2,}/).map((p) =>
-  `<p style="margin:0 0 12px">${escape(p).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}">${u}</a>`).replace(/\n/g, '<br>')}</p>`).join('')}</div>`;
+export const toHtml = textToHtml;
 
 export async function emailSettings(projectId: string) {
   const [row] = await sql`SELECT recipients,cc,subject_template,body_template,updated_at FROM project_email_settings WHERE project_id=${projectId}::uuid`;

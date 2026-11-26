@@ -296,3 +296,20 @@ export const minutes = {
   verify: (code: string) => route<DocumentVerification>(`/public/verify-document/${encodeURIComponent(code)}`),
   verifyFile: (file: File) => { const form = new FormData(); form.append('file', file); return route<FileVerification>('/public/verify-document', { method: 'POST', body: form }); }
 };
+
+// Recurring reminders of pending ata signatures (coordination).
+export type ReminderSettingsData = { enabled: boolean; intervalDays: number; maxReminders: number; businessDaysOnly: boolean; sendEmail: boolean; saved?: boolean; updatedAt?: string | null };
+export type ReminderOverview = {
+  settings: ReminderSettingsData; today: string; scheduler: { ready: boolean }; email: { ready: boolean; from: string };
+  queue: Array<{ name: string; external: boolean; dueDay: string; due: boolean; lastReminderAt: string | null; hasPhone: boolean; hasEmail: boolean; problem: string; atas: Array<{ requestId: string; label: string; sentAt: string; reminders: number }> }>;
+  stopped: Array<{ name: string; label: string; reason: string }>;
+  history: Array<{ name: string; day: string; atas: number; channels: string[]; status: 'sending' | 'sent' | 'skipped' | 'failed'; detail: string | null; trigger: 'schedule' | 'manual'; at: string }>;
+};
+export type RequestReminders = { enabled: boolean; intervalDays: number; maxReminders: number; muted: boolean; signers: Record<string, { reminders: number; lastReminderAt: string | null; nextDay: string | null }> };
+export const minuteReminders = {
+  overview: (projectId: string) => route<ReminderOverview>(`/minutes/reminders?projectId=${projectId}`),
+  save: (projectId: string, s: Omit<ReminderSettingsData, 'saved' | 'updatedAt'>) => route<ReminderOverview>('/minutes/reminders', { method: 'PUT', body: JSON.stringify({ projectId, ...s }) }),
+  runNow: (projectId: string) => route<{ summary: { sent: number; failed: number; skipped: number; already: number; deferred: number }; overview: ReminderOverview }>('/minutes/reminders', { method: 'POST', body: JSON.stringify({ projectId }) }),
+  ofRequest: (requestId: string) => route<RequestReminders>(`/minutes/reminders/request?requestId=${requestId}`),
+  mute: (requestId: string, muted: boolean) => route<RequestReminders>('/minutes/reminders/request', { method: 'POST', body: JSON.stringify({ requestId, muted }) })
+};

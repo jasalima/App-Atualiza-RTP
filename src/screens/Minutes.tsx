@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { NavLink, useNavigate, useParams } from 'react-router-dom';
 import {
   Archive, ArrowDown, Eye, ArrowLeft, ArrowUp, Check, Copy, CopyPlus, Download, ExternalLink, FilePlus2, FileSignature, FileText, ListPlus, Lock, Paperclip,
-  PenLine, Plus, RotateCcw, Send, ShieldCheck, Trash2, UserPlus, X
+  PenLine, Plus, RotateCcw, Send, ShieldCheck, Trash2, UserPlus, X, BellRing
 } from 'lucide-react';
+import { ReminderBar, ReminderDrawer, reminderNote, useRequestReminders } from '../MinuteReminders';
 import { minutes as minutesApi, signatures, route } from '../api';
 import type { MinuteDraft, MinuteListItem, MinuteParticipant, MinuteTopic, MinuteView, ParticipantCandidate, RichDoc } from '../types';
 import { ATTENDANCE_LABEL, STATUS_LABEL, autoClosing, autoIntro, dateShort, docText, emptyDoc, type MinuteDisplayStatus } from '@/lib/minutes-model';
@@ -28,7 +29,8 @@ async function confirmDelete(number: string, signed: boolean): Promise<string | 
 
 /* List ---------------------------------------------------------------------------------------- */
 export function MinutesList() {
-  const { project, user } = useScope(), toast = useToast(), navigate = useNavigate(), projectId = project!.id;
+  const { project, user, canManage } = useScope(), toast = useToast(), navigate = useNavigate(), projectId = project!.id;
+  const [reminders, setReminders] = useState(false);
   async function remove(m: MinuteListItem) {
     const ok = await confirmDelete(m.number, m.signatures.signed > 0);
     if (ok === null) return;
@@ -54,7 +56,8 @@ export function MinutesList() {
   }
   return <>
     <PageHead title="Atas de Reunião" description="Elabore a ata no modelo institucional, colha as assinaturas de todos os participantes ao mesmo tempo e compartilhe o PDF com QR Code de autenticidade."
-      actions={<button className="btn btn-primary" disabled={creating} onClick={() => void create()}><FilePlus2 />{creating ? 'Criando…' : 'Nova ata'}</button>} />
+      actions={<>{canManage && <button className="btn" onClick={() => setReminders(true)}><BellRing />Cobrança automática</button>}<button className="btn btn-primary" disabled={creating} onClick={() => void create()}><FilePlus2 />{creating ? 'Criando…' : 'Nova ata'}</button></>} />
+    {canManage && <ReminderDrawer projectId={projectId} open={reminders} onClose={() => setReminders(false)} />}
     {list.error ? <Notice tone="crit">{list.error}</Notice> : !list.data ? <Skeleton /> : <>
       <div className="tally">
         <div><b>{list.data.length}</b><span>Atas no projeto</span></div>
@@ -447,19 +450,22 @@ function Attachments({ draft, minuteId, editable, onChange }: { draft: MinuteDra
 /* Signature control ------------------------------------------------------------------------------ */
 function SignatureControl({ request, busy, canManage, onAct }: { request: NonNullable<MinuteView['request']>; busy: boolean; canManage: boolean; onAct: (fn: () => Promise<unknown>, done: string) => Promise<void> }) {
   const toast = useToast(), done = request.signers.filter((s) => s.status === 'signed').length;
-  const copy = () => navigator.clipboard.writeText(request.link).then(() => toast('Link de assinatura copiado.'), () => toast(request.link));
+  const [reminders, setReminders] = useRequestReminders(request.id, canManage && request.status === 'pending', done);
+  const copy =() => navigator.clipboard.writeText(request.link).then(() => toast('Link de assinatura copiado.'), () => toast(request.link));
   return <div className="panel panel-pad stack" style={{ gap: 12 }}>
     <h3><FileSignature size={17} style={{ verticalAlign: '-3px', marginRight: 6 }} />Controle de assinaturas</h3>
     <Progress done={done} total={request.signers.length} />
     <div className="table-wrap"><table className="ledger ledger-tight">
       <thead><tr><th>Participante</th><th>Situação</th><th>Data</th></tr></thead>
       <tbody>{request.signers.map((s) => <tr key={s.id}>
-        <td><b>{s.name}</b><small className="muted" style={{ display: 'block' }}>{s.roleLabel}</small></td>
+        <td><b>{s.name}</b><small className="muted" style={{ display: 'block' }}>{s.roleLabel}</small>
+          {s.status === 'pending' && reminderNote(reminders, s.id) && <small className="muted" style={{ display: 'block' }}><BellRing size={11} style={{ verticalAlign: '-1px' }} /> {reminderNote(reminders, s.id)}</small>}</td>
         <td><Tag tone={s.status === 'signed' ? 'ok' : s.status === 'rejected' ? 'crit' : 'warn'}>{s.status === 'signed' ? 'Assinado' : s.status === 'rejected' ? 'Recusou' : 'Pendente'}</Tag>
           {s.status === 'pending' && request.status === 'pending' && canManage && <button className="btn btn-sm btn-quiet" disabled={busy} title="Reenviar pelo WhatsApp" onClick={() => void onAct(async () => { const r = await signatures.notify(request.id, undefined, s.id); toast(`Lembrete enviado para ${r.to}.`); }, 'Reenvio registrado.')}><Send /></button>}</td>
         <td className="num">{s.signedAt ? when(s.signedAt) : '—'}</td>
       </tr>)}</tbody>
     </table></div>
+    {reminders && request.status === 'pending' && <ReminderBar requestId={request.id} data={reminders} onChange={setReminders} />}
     {request.status === 'completed' && <Notice tone="ok" title="Totalmente assinada">Uma cópia em PDF foi salva em Documentos, na categoria Ata.</Notice>}
     <div style={{ display: 'grid', gap: 8 }}>
       {request.status === 'pending' && <button className="btn btn-block" onClick={() => void copy()}><Copy />Copiar link de assinatura</button>}

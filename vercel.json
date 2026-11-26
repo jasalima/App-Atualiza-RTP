@@ -4,5 +4,13 @@
   "regions": ["gru1"],
   "functions": {
     "app/api/**/*.ts": { "maxDuration": 60 }
+  },
+  "schedules": {
+    "minute-signature-reminders": {
+      "schedule": "0 9 * * *",
+      "timezone": "America/Sao_Paulo",
+      "path": "/api/cron/minute-reminders",
+      "requestMethod": "GET"
+    }
   }
 }
