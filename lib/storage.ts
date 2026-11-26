@@ -1,5 +1,6 @@
 import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { viaApp } from './neon-proxy';
 
 const bucket = process.env.NEON_STORAGE_BUCKET ?? 'rtp-private';
 const storage = new S3Client({
@@ -15,10 +16,15 @@ const storage = new S3Client({
 export function signedUploadUrl(key:string,contentType:string){
   return getSignedUrl(storage,new PutObjectCommand({Bucket:bucket,Key:key,ContentType:contentType}),{expiresIn:300});
 }
-export function signedDownloadUrl(key:string,options:{filename?:string;inline?:boolean;contentType?:string}={}){
+/**
+ * Link for the browser to open or show a stored file, through the app's own domain
+ * (/_neon/storage/…, see lib/neon-proxy): it works on networks that cannot resolve *.neon.tech.
+ * It is relative: redirects resolve it against the request URL.
+ */
+export async function signedDownloadUrl(key:string,options:{filename?:string;inline?:boolean;contentType?:string}={}){
   // The browser receives the original name; inline lets PDFs and images open in a tab.
   const disposition=options.filename?`${options.inline?'inline':'attachment'}; filename*=UTF-8''${encodeURIComponent(options.filename)}`:undefined;
-  return getSignedUrl(storage,new GetObjectCommand({Bucket:bucket,Key:key,ResponseContentDisposition:disposition,ResponseContentType:options.inline?options.contentType:undefined}),{expiresIn:300});
+  return viaApp(await getSignedUrl(storage,new GetObjectCommand({Bucket:bucket,Key:key,ResponseContentDisposition:disposition,ResponseContentType:options.inline?options.contentType:undefined}),{expiresIn:300}));
 }
 /** Size of a stored object, or null when it does not exist. */
 export async function headPrivateObject(key:string){

@@ -1,4 +1,5 @@
 import type { NextConfig } from 'next';
+import { neonRewrites } from './lib/neon-proxy';
 
 const nextConfig: NextConfig = {
   output: 'standalone',
@@ -22,6 +23,10 @@ const nextConfig: NextConfig = {
     '/api/external-signatures/*': ['./node_modules/pdfkit/js/data/**/*'],
     // Comprovante técnico de assinaturas (evidence report).
     '/api/public/evidence-report/*': ['./node_modules/pdfkit/js/data/**/*']
+  },
+  // Data API and file storage through the app's own domain (see lib/neon-proxy).
+  async rewrites() {
+    return neonRewrites({ data: process.env.NEXT_PUBLIC_NEON_DATA_API_URL, storage: process.env.AWS_ENDPOINT_URL_S3 });
   },
   async headers() {
     return [{ source: '/assinar-externo/:path*', headers: [

@@ -11,6 +11,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const key = new URL(request.url).searchParams.get('key') ?? '';
     if (!key.startsWith(minuteFolder(String(access.row.project_id), id)) || key.includes('..')) throw Object.assign(new Error('Arquivo não pertence a esta ata.'), { status: 404 });
     const name = new URL(request.url).searchParams.get('name') ?? undefined;
-    return Response.redirect(await signedDownloadUrl(key, { filename: name, inline: true, contentType: key.endsWith('.pdf') ? 'application/pdf' : undefined }), 302);
+    // The signed link is relative to the app (storage through the app's domain): resolve it for the redirect.
+    return Response.redirect(new URL(await signedDownloadUrl(key, { filename: name, inline: true, contentType: key.endsWith('.pdf') ? 'application/pdf' : undefined }), request.url), 302);
   } catch (error) { return travelError(error); }
 }

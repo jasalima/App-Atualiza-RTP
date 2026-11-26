@@ -2,6 +2,7 @@
 
 import { neon } from './neon';
 import { requestJson } from './request-json';
+import { viaApp } from '@/lib/neon-proxy';
 import type { MinuteDraft, MinuteListItem, MinuteView, ParticipantCandidate, DocumentVerification, FileVerification } from './types';
 import type { Execution, ImportResult, ManagedUser, PlanItem, Project, Report, ReportContent, Role, Scholar, ScholarOverview, TravelReport, TravelPhoto, ProjectDocument, DocumentDetail, DeliveryStatus, MySignature, SignatureRequest, SignerCandidate, SigningView, VerifyResult, User, Validation, WorkPlan } from './types';
 
@@ -18,6 +19,27 @@ function unwrapRow<T>(result: { data: T | null; error?: { message: string } | nu
 function unwrap<T>({ data, error }: { data: T; error?: { message: string } | null }): T {
   if (error) throw new Error(error.message);
   return data;
+}
+
+/**
+ * Sends a file to the private bucket with a signed upload URL. Straight to the storage first; when
+ * the network cannot reach it (e.g. its DNS fails to resolve *.neon.tech), the same signed request
+ * goes once more through the app's own domain (lib/neon-proxy). A refusal by the storage is not retried.
+ */
+export function putToStorage(url: string, body: Blob, contentType: string, onProgress?: (fraction: number) => void) {
+  const attempt = (target: string) => new Promise<'ok' | 'network'>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', target); xhr.setRequestHeader('Content-Type', contentType);
+    if (onProgress) xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve('ok') : reject(new Error('O armazenamento recusou o arquivo. Tente novamente.')));
+    xhr.onerror = () => resolve('network');
+    xhr.send(body);
+  });
+  return attempt(url).then(async (first) => {
+    const proxied = viaApp(url);
+    if (first === 'ok') return;
+    if (proxied === url || await attempt(proxied) !== 'ok') throw new Error('Falha de conexão durante o envio do arquivo. Confira a internet e tente novamente.');
+  });
 }
 
 // Route Handlers: transactional, document and file operations that need server credentials.
@@ -119,8 +141,7 @@ export const executions = {
   // only its key and SHA-256 are written to the database.
   attach: async (projectId: string, scholarId: string, executionId: string, file: File, description: string) => {
     const signed = await route<{ key: string; url: string }>('/storage/sign', { method: 'POST', body: JSON.stringify({ projectId, fileName: file.name, contentType: file.type || 'application/octet-stream' }) });
-    const put = await fetch(signed.url, { method: 'PUT', body: file, headers: { 'Content-Type': file.type || 'application/octet-stream' } });
-    if (!put.ok) throw new Error('O armazenamento recusou o arquivo.');
+    await putToStorage(signed.url, file, file.type || 'application/octet-stream');
     const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()))).map((b) => b.toString(16).padStart(2, '0')).join('');
     const doc = unwrap<{ id: string }>(await db.from('documents').insert({ project_id: projectId, scholar_id: scholarId, kind: 'evidence', original_name: file.name, mime_type: file.type || 'application/octet-stream', size_bytes: file.size, storage_key: signed.key, sha256: hash, extraction_status: 'not_applicable' }).select('id').single());
     return unwrap(await db.from('evidence').insert({ execution_id: executionId, document_id: doc.id, description }).select().single());
@@ -177,14 +198,7 @@ export const documents = {
   upload: async (projectId: string, file: File, meta: DocumentMeta, replacesId: string | null, onProgress: (fraction: number) => void) => {
     const contentType = file.type || 'application/octet-stream';
     const signed = await route<{ key: string; url: string }>('/storage/sign', { method: 'POST', body: JSON.stringify({ projectId, fileName: file.name, contentType }) });
-    await new Promise<void>((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open('PUT', signed.url); xhr.setRequestHeader('Content-Type', contentType);
-      xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
-      xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error('O armazenamento recusou o arquivo.')));
-      xhr.onerror = () => reject(new Error('Falha de conexão durante o envio do arquivo.'));
-      xhr.send(file);
-    });
+    await putToStorage(signed.url, file, contentType, onProgress);
     const sha256 = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()))).map((b) => b.toString(16).padStart(2, '0')).join('');
     return route<ProjectDocument>('/documents', { method: 'POST', body: JSON.stringify({ ...meta, projectId, key: signed.key, originalName: file.name, mimeType: contentType, size: file.size, sha256, replacesId }) });
   }
@@ -267,8 +281,7 @@ export const photos = {
   add: async (endpoint: string, file: File, caption: string) => {
     const { blob, width, height } = await toJpeg(file);
     const ticket = await route<{ key: string; url: string }>(endpoint, { method: 'POST', body: JSON.stringify({ action: 'upload', size: blob.size }) });
-    const put = await fetch(ticket.url, { method: 'PUT', body: blob, headers: { 'Content-Type': 'image/jpeg' } });
-    if (!put.ok) throw new Error('A foto não pôde ser enviada ao armazenamento. Tente novamente.');
+    await putToStorage(ticket.url, blob, 'image/jpeg').catch(() => { throw new Error('A foto não pôde ser enviada ao armazenamento. Tente novamente.'); });
     return route<{ photos: TravelPhoto[] }>(endpoint, { method: 'POST', body: JSON.stringify({ action: 'register', key: ticket.key, name: file.name.slice(0, 160), caption, width, height, size: blob.size }) });
   }
 };
@@ -289,8 +302,7 @@ export const minutes = {
   upload: async (id: string, file: File, asImage: boolean) => {
     const body: Blob = asImage ? (await toJpeg(file)).blob : file, type = asImage ? 'image/jpeg' : file.type;
     const ticket = await route<{ key: string; url: string; src: string }>(`/minutes/${id}/files`, { method: 'POST', body: JSON.stringify({ contentType: type, size: body.size }) });
-    const put = await fetch(ticket.url, { method: 'PUT', body, headers: { 'Content-Type': type } });
-    if (!put.ok) throw new Error('O arquivo não pôde ser enviado ao armazenamento. Tente novamente.');
+    await putToStorage(ticket.url, body, type).catch(() => { throw new Error('O arquivo não pôde ser enviado ao armazenamento. Tente novamente.'); });
     return { key: ticket.key, src: ticket.src, size: body.size, mime: type };
   },
   verify: (code: string) => route<DocumentVerification>(`/public/verify-document/${encodeURIComponent(code)}`),
