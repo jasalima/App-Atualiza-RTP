@@ -8,7 +8,14 @@ import type { Project, Role, ScholarOverview, User } from './types';
 export const fmt = (d?: string | null) => d ? new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC' }).format(new Date(d.length === 10 ? `${d}T12:00:00Z` : d)) : '—';
 export const fmtPeriod = (a?: string | null, b?: string | null) => `${fmt(a)} a ${fmt(b)}`;
 export const today = () => new Date().toISOString().slice(0, 10);
-export const errorText = (x: unknown) => (x as Error)?.message || 'Não foi possível concluir a operação.';
+// The browser's own network failure ("TypeError: Failed to fetch", "NetworkError…", "Load failed"):
+// the request never reached the server, usually internet or DNS of the network in use.
+const NETWORK = /^(TypeError: )?(Failed to fetch|NetworkError when attempting to fetch resource\.?|Load failed)$/i;
+export const errorText = (x: unknown) => {
+  const message = (x as Error)?.message || String((x as Error)?.toString?.() ?? '');
+  if (NETWORK.test(message.trim())) return 'Sem conexão com o servidor de dados. Confira a internet (ou o DNS da rede) e recarregue a página. Nada foi alterado.';
+  return message || 'Não foi possível concluir a operação.';
+};
 
 export const roleLabel: Record<Role, string> = { admin: 'Administração', coordinator: 'Coordenação', scholar: 'Bolsista', signer: 'Somente assinatura' };
 
