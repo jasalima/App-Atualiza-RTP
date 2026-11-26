@@ -144,3 +144,6 @@ export function reminderNote(data: RequestReminders | null, signerId: string) {
   const sent = s.reminders ? `${s.reminders} lembrete(s)` : 'nenhum lembrete ainda';
   return `${sent}${data.muted ? ' · cobrança pausada' : s.nextDay ? ` · próximo em ${brDay(s.nextDay)}` : ' · limite atingido'}`;
 }
+/** Coordination, or the account responsible for sending the atas of this project ("Envio das atas pelo WhatsApp"). */
+export const canAdjustReminders = (canManage: boolean, user: { modules?: Array<{ module: string; projectId: string }> }, projectId?: string | null) =>
+  canManage || !!user.modules?.some((m) => m.module === 'minutes_sender' && m.projectId === projectId);
